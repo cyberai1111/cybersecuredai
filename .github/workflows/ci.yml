@@ -1,0 +1,58 @@
+name: CI (build + typecheck)
+
+on:
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-check:
+    runs-on: ubuntu-latest
+    concurrency:
+      group: pr-${{ github.head_ref || github.ref_name }}-ci
+      cancel-in-progress: true
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies (clean)
+        run: npm ci
+
+      - name: Show tool versions
+        run: |
+          node -v
+          npm -v
+          npx vite --version || true
+
+      - name: Generate missing asset placeholders
+        run: |
+          set -euxo pipefail
+          if [ -f scripts/generate_asset_placeholders.cjs ]; then
+            node ./scripts/generate_asset_placeholders.cjs
+          elif [ -f scripts/generate_asset_placeholders.mjs ]; then
+            node ./scripts/generate_asset_placeholders.mjs
+          else
+            echo "No placeholder generator script found; skipping"
+          fi
+
+      - name: Typecheck (client-only)
+        run: npx tsc -p tsconfig.client.json
+
+      - name: Build client
+        run: npm run build:client
+
+      - name: Upload build artifact (client)
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: client-dist
+          path: dist/public
